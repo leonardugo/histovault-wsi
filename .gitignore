@@ -1,0 +1,31 @@
+# Runtime data, local secrets, keys, databases, and generated WSIs (NEVER commit!)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.wsi.enc
+*.key
+*.crt
+*.pem
+*.sif
+
+# Python & test artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Logs & OS files
+logs/
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.*

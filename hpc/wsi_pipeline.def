@@ -1,0 +1,33 @@
+Bootstrap: docker
+From: python:3.12-slim
+
+%labels
+    Author M2-Health-AI-UBE
+    Project HistoVault-WSI-Project2
+    Compliance Anonymized-Only-Compute
+    Version 1.0.0
+
+%files
+    backend /app/backend
+    hpc/batch_cli.py /app/batch_cli.py
+    requirements.txt /app/requirements.txt
+
+%post
+    apt-get update && apt-get install -y --no-install-recommends \
+        libtiff6 libjpeg62-turbo zlib1g && rm -rf /var/lib/apt/lists/*
+    pip install --no-cache-dir -r /app/requirements.txt
+    chmod -R a+rX /app
+
+%environment
+    export PYTHONDONTWRITEBYTECODE=1
+    export PYTHONUNBUFFERED=1
+    export PYTHONPATH=/app
+
+%runscript
+    exec python3 /app/batch_cli.py "$@"
+
+%help
+    Run lazy quantitative histology analysis on an ANONYMIZED pyramidal WSI:
+      apptainer run --cleanenv --bind /data/anon:/in:ro,/data/results:/out:rw \
+        wsi_pipeline.sif --input /in/ANON-001.tif --output /out/ANON-001.json \
+        --plugins tissue_area nuclei_count stain_fraction fibre_orientation

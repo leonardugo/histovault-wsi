@@ -1,0 +1,52 @@
+{
+  "measured_at": "2026-12-23T07:24:27.780528+00:00",
+  "tile_size": 256,
+  "tile_samples": 48,
+  "runs": [
+    {
+      "size": 2048,
+      "megapixels": 4.19,
+      "file_size_bytes": 482806,
+      "levels": 3,
+      "gen_seconds": 2.59,
+      "lazy_open_ms": 6.71,
+      "tile_samples": 48,
+      "tile_latency_p50_ms": 0.655,
+      "tile_latency_p95_ms": 0.873,
+      "throughput_mpix_s": 99.65,
+      "lazy_peak_mb": 0.668,
+      "naive_estimated_mb": 12.0,
+      "memory_savings_factor": 18.0
+    },
+    {
+      "size": 4096,
+      "megapixels": 16.78,
+      "file_size_bytes": 1897367,
+      "levels": 4,
+      "gen_seconds": 8.6,
+      "lazy_open_ms": 7.99,
+      "tile_samples": 48,
+      "tile_latency_p50_ms": 0.62,
+      "tile_latency_p95_ms": 0.836,
+      "throughput_mpix_s": 104.15,
+      "lazy_peak_mb": 0.635,
+      "naive_estimated_mb": 48.0,
+      "memory_savings_factor": 75.6
+    },
+    {
+      "size": 8192,
+      "megapixels": 67.11,
+      "file_size_bytes": 7369507,
+      "levels": 5,
+      "gen_seconds": 32.49,
+      "lazy_open_ms": 14.02,
+      "tile_samples": 48,
+      "tile_latency_p50_ms": 0.575,
+      "tile_latency_p95_ms": 0.853,
+      "throughput_mpix_s": 109.08,
+      "lazy_peak_mb": 0.715,
+      "naive_estimated_mb": 192.0,
+      "memory_savings_factor": 268.4
+    }
+  ]
+}

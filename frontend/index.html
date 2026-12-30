@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HistoVault WSI — Secure Histological Slide Management & Analysis</title>
+  <meta name="description" content="M2 Health AI Project 2: Privacy-by-design multi-resolution whole-slide imaging (WSI) viewer, anonymization gateway, classical image processing, and automatic quantitative analysis." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d9488'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='14' font-weight='700' text-anchor='middle' fill='%23f0fdfa'%3EHV%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+
+  <!-- Login Overlay -->
+  <section id="login-screen" class="login-screen" aria-label="Authentication">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-mark">HV</div>
+        <div>
+          <h1>HistoVault WSI</h1>
+          <p>Université Bourgogne Europe · M2 Health AI</p>
+        </div>
+      </div>
+      <p class="login-subtitle">Secure cloud-enabled management and automatic analysis of histological whole-slide images (WSIs).</p>
+
+      <div class="role-presets" role="group" aria-label="Demo role presets">
+        <button type="button" class="role-preset-btn active" data-user="clinician" data-pass="Clinician!2026">
+          <strong>Clinician</strong>
+          <span>CHU + Vault</span>
+        </button>
+        <button type="button" class="role-preset-btn" data-user="researcher" data-pass="Researcher!2026">
+          <strong>Researcher</strong>
+          <span>Pseudonymized</span>
+        </button>
+        <button type="button" class="role-preset-btn" data-user="admin" data-pass="Admin!2026">
+          <strong>Admin</strong>
+          <span>Audit & KMS</span>
+        </button>
+      </div>
+
+      <form id="login-form">
+        <div class="field">
+          <label for="login-username">Username</label>
+          <input id="login-username" class="input" type="text" value="clinician" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input id="login-password" class="input" type="password" value="Clinician!2026" autocomplete="current-password" required />
+        </div>
+        <div id="login-error" class="login-error"></div>
+        <button type="submit" class="btn btn-primary btn-block">Sign in to Secure Session</button>
+      </form>
+
+      <p class="login-note">
+        Prototype notice: all pre-seeded slides are <strong>100% synthetic</strong> (zero real patient data, per proposal §5.3). Passwords use salted <code>scrypt</code>; sessions use signed HS256 JWT; actions are hash-chain audited.
+      </p>
+    </div>
+  </section>
+
+  <!-- Main Workbench Shell -->
+  <div id="app-shell" class="app-shell" style="display:none;">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-mark">HV</div>
+        <span>HistoVault WSI</span>
+      </div>
+      <nav class="topbar-nav" aria-label="Workspace sections">
+        <button type="button" class="nav-tab active" data-view="viewer">Viewer &amp; Analysis</button>
+        <button type="button" class="nav-tab" data-view="anonymize">Anonymization &amp; Vault</button>
+        <button type="button" class="nav-tab" data-view="security">Security &amp; Audit</button>
+        <button type="button" class="nav-tab" data-view="compliance">Architecture &amp; HDS</button>
+        <button type="button" class="nav-tab" data-view="benchmarks">Benchmarks &amp; HPC</button>
+      </nav>
+      <div class="topbar-right">
+        <span id="zone-indicator" class="zone-pill">CHU-HDS-SIM</span>
+        <div class="user-chip">
+          <span id="user-name">User</span>
+          <span id="user-role-badge" class="badge badge-clinical">ROLE</span>
+        </div>
+        <button id="btn-logout" type="button" class="btn btn-sm">Sign out</button>
+      </div>
+    </header>
+
+    <!-- 1. Viewer & Analysis Workbench -->
+    <main id="view-viewer" class="view-pane active">
+      <!-- Left Slide Library -->
+      <aside class="sidebar-left">
+        <div class="panel-head">
+          <span class="panel-title">Slide Library</span>
+          <span id="slide-count-label" class="badge badge-neutral">0</span>
+        </div>
+        <div class="slide-actions-bar">
+          <button id="btn-open-import" type="button" class="btn btn-sm" style="flex:1;">Import WSI</button>
+          <button id="btn-open-synth" type="button" class="btn btn-sm btn-primary" style="flex:1;">+ Synthetic</button>
+        </div>
+        <div id="slide-list" class="slide-list"></div>
+      </aside>
+
+      <!-- Center Pyramidal Tile Viewer -->
+      <section class="viewer-center">
+        <div class="viewer-toolbar">
+          <button id="tool-pan" type="button" class="btn btn-sm btn-icon active" title="Pan & Zoom">✋</button>
+          <button id="tool-rect" type="button" class="btn btn-sm btn-icon" title="Draw Rectangle ROI">▭</button>
+          <button id="tool-ellipse" type="button" class="btn btn-sm btn-icon" title="Draw Ellipse ROI">◯</button>
+          <button id="tool-poly" type="button" class="btn btn-sm btn-icon" title="Draw Polygon ROI (double-click to close)">⬠</button>
+          <div class="toolbar-sep"></div>
+          <button id="btn-zoom-in" type="button" class="btn btn-sm" title="Zoom In">+</button>
+          <button id="btn-zoom-out" type="button" class="btn btn-sm" title="Zoom Out">−</button>
+          <button id="btn-zoom-fit" type="button" class="btn btn-sm">Fit</button>
+          <div class="toolbar-sep"></div>
+          <span id="toolbar-slide-title" style="font-size:11.5px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Select a slide</span>
+          <span id="toolbar-zone-badge" class="badge badge-neutral" style="margin-left:auto;">—</span>
+        </div>
+
+        <div id="canvas-wrap" class="canvas-wrap">
+          <canvas id="wsi-canvas"></canvas>
+          <div id="empty-viewer-msg" class="empty-viewer-msg">Select a pyramidal WSI from the left library</div>
+
+          <div id="viewer-hud" class="viewer-hud" style="display:none;">
+            <span>LVL <strong id="hud-level">0</strong></span>
+            <span>ZOOM <strong id="hud-zoom">1.00×</strong></span>
+            <span>POS <strong id="hud-pos">0, 0 µm</strong></span>
+            <span>TILES <strong id="hud-tiles">0</strong></span>
+          </div>
+
+          <div id="scale-bar" class="scale-bar" style="display:none;">
+            <div id="scale-bar-line" class="scale-bar-line" style="width:100px;"></div>
+            <div id="scale-bar-label" class="scale-bar-label">100 µm</div>
+          </div>
+
+          <div id="minimap-box" class="minimap-box" style="display:none;" title="Click to jump viewport">
+            <img id="minimap-img" alt="Slide overview minimap" />
+            <div id="minimap-rect" class="minimap-rect"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Inspector Panel -->
+      <aside class="sidebar-right">
+        <div class="inspector-tabs" role="tablist">
+          <button type="button" class="ins-tab active" data-ins="process">Process</button>
+          <button type="button" class="ins-tab" data-ins="analyze">Analyze</button>
+          <button type="button" class="ins-tab" data-ins="rois">ROIs</button>
+          <button type="button" class="ins-tab" data-ins="info">Info</button>
+        </div>
+
+        <!-- Classical Processing Tab -->
+        <div id="ins-process" class="ins-pane active">
+          <div class="active-roi-banner" id="proc-roi-banner">Target: <strong>Current Viewport</strong> (lazy crop)</div>
+          <div class="section-block">
+            <div class="section-label">Classical Operation</div>
+            <div class="field">
+              <label for="proc-op">Tool</label>
+              <select id="proc-op" class="select">
+                <option value="normalize">Colour Normalization</option>
+                <option value="stain_deconvolution">Stain Separation (Deconvolution)</option>
+                <option value="filter">Spatial Filtering / Enhancement</option>
+                <option value="threshold">Thresholding &amp; Morphology</option>
+              </select>
+            </div>
+            <div id="proc-params"></div>
+            <button id="btn-run-process" type="button" class="btn btn-primary btn-block" style="margin-top:8px;">Apply to ROI / Viewport</button>
+          </div>
+          <div id="proc-result-area"></div>
+        </div>
+
+        <!-- Automatic Quantitative Analysis Tab -->
+        <div id="ins-analyze" class="ins-pane">
+          <div class="active-roi-banner" id="an-roi-banner">Target: <strong>Current Viewport</strong> (lazy crop)</div>
+          <div class="section-block">
+            <div class="section-label">Extraction Plugin</div>
+            <div class="field">
+              <label for="an-plugin">Plugin Module</label>
+              <select id="an-plugin" class="select"></select>
+            </div>
+            <p id="an-plugin-desc" style="font-size:11px;color:var(--text-muted);margin:0 0 10px;"></p>
+            <div id="an-params"></div>
+            <div style="display:flex;gap:6px;margin-top:8px;">
+              <button id="btn-run-analysis" type="button" class="btn btn-primary" style="flex:1;">Extract Metrics</button>
+              <button id="btn-export-csv" type="button" class="btn btn-sm">CSV</button>
+            </div>
+          </div>
+          <div id="an-result-area"></div>
+        </div>
+
+        <!-- Annotations / ROIs Tab -->
+        <div id="ins-rois" class="ins-pane">
+          <div class="section-block" style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="section-label" style="margin:0;">Slide Annotations</span>
+            <button id="btn-export-geojson" type="button" class="btn btn-sm">Export GeoJSON</button>
+          </div>
+          <div id="rois-list"></div>
+        </div>
+
+        <!-- Slide Info & Associated Label/Macro Tab -->
+        <div id="ins-info" class="ins-pane">
+          <div id="slide-info-content"></div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- 2. Anonymization & Re-Identification Vault View -->
+    <section id="view-anonymize" class="view-scroll">
+      <div class="page-inner">
+        <div class="page-header">
+          <div>
+            <h2>Anonymization Gateway &amp; CHU Key Vault</h2>
+            <p>Scrubs DICOM/TIFF/vendor patient tags, deletes slide label &amp; macro IFDs, and isolates the encrypted re-identification key table strictly inside the hospital zone.</p>
+          </div>
+          <button id="btn-refresh-anon" type="button" class="btn btn-sm">Refresh</button>
+        </div>
+
+        <div id="anon-access-notice"></div>
+
+        <div class="panel-card">
+          <h3>Clinical Slides — PII Audit &amp; Pseudonymization</h3>
+          <p class="desc">Inspect metadata tags and associated label/macro IFDs before running lazy tile-streamed anonymization into the pseudonymized research zone.</p>
+          <div style="overflow-x:auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Slide ID</th>
+                  <th>Organ / Stain</th>
+                  <th>Dimensions</th>
+                  <th>Label / Macro</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="anon-slides-tbody"></tbody>
+            </table>
+          </div>
+          <div id="anon-report-box" style="margin-top:16px;"></div>
+        </div>
+
+        <div class="panel-card">
+          <h3>Hospital Re-Identification Key Table (Isolated CHU Vault)</h3>
+          <p class="desc">Stored exclusively in <code>data/chu_clinical_zone/reidentification_vault.db</code> with AES-256-GCM envelope-encrypted case IDs. Never exported to CCuB or MesoBFC.</p>
+          <div id="vault-table-wrap"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Security, KMS & Tamper-Evident Audit Log View -->
+    <section id="view-security" class="view-scroll">
+      <div class="page-inner">
+        <div class="page-header">
+          <div>
+            <h2>Security, Encryption &amp; Audit Log</h2>
+            <p>AES-256-GCM envelope encryption KMS, role-based access control (RBAC), and SHA-256 hash-chained tamper-evident audit trail.</p>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button id="btn-verify-chain" type="button" class="btn btn-primary btn-sm">Verify Audit Chain</button>
+            <button id="btn-rotate-kms" type="button" class="btn btn-amber btn-sm">Rotate Master KEK</button>
+          </div>
+        </div>
+
+        <div id="audit-verify-banner"></div>
+        <div class="stats-row" id="security-stats-row"></div>
+
+        <div class="two-col">
+          <div class="panel-card">
+            <h3>KMS Key Ring (Envelope Encryption)</h3>
+            <p class="desc">Each WSI blob and vault record uses a unique 256-bit DEK wrapped by the active master KEK (production migration path: HSM / HashiCorp Vault).</p>
+            <div id="kms-keys-wrap"></div>
+          </div>
+          <div class="panel-card">
+            <h3>User Accounts &amp; RBAC</h3>
+            <p class="desc">Strict least-privilege separation: <code>clinician</code>, <code>researcher</code>, <code>admin</code>.</p>
+            <div id="users-wrap"></div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h3>Tamper-Evident Audit Trail</h3>
+          <p class="desc">Every login, access denial, WSI open, anonymization, vault read, ROI export, processing run, and admin event is chained with SHA-256.</p>
+          <div style="display:flex;gap:8px;margin-bottom:12px;">
+            <input id="audit-filter-action" class="input" style="max-width:240px;" placeholder="Filter action (e.g. DENIED, ANONYMIZED)..." />
+            <select id="audit-filter-outcome" class="select" style="max-width:140px;">
+              <option value="">All outcomes</option>
+              <option value="ALLOW">ALLOW</option>
+              <option value="DENY">DENY</option>
+            </select>
+            <button id="btn-audit-filter" type="button" class="btn btn-sm">Apply</button>
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Timestamp (UTC)</th>
+                  <th>Actor / Role</th>
+                  <th>Action</th>
+                  <th>Resource</th>
+                  <th>Outcome</th>
+                  <th>Entry Hash</th>
+                </tr>
+              </thead>
+              <tbody id="audit-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Architecture, HDS & GDPR Compliance View -->
+    <section id="view-compliance" class="view-scroll">
+      <div class="page-inner">
+        <div class="page-header">
+          <div>
+            <h2>Deployment Architecture, HDS &amp; GDPR Compliance</h2>
+            <p>Answers the core proposal question (§5.3): <strong>Which data can legally go where?</strong> Across CHU Dijon (HDS), CCuB / MesoBFC HPC, and commercial HDS cloud.</p>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h3>Reference Data-Flow Architecture (CHU HDS Perimeter ↔ External Compute)</h3>
+          <p class="desc">Identifiable WSIs, labels, macros, and the re-identification key table remain strictly inside the certified HDS clinical zone. Only verified pseudonymized/anonymized WSIs traverse a TLS 1.3 / WireGuard tunnel to batch compute.</p>
+          <svg class="arch-svg" viewBox="0 0 980 270" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="HDS deployment architecture diagram">
+            <rect x="8" y="10" width="460" height="250" rx="10" fill="#1a1f28" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6 4"/>
+            <text x="24" y="32" fill="#fcd34d" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">CHU DIJON — HDS-CERTIFIED CLINICAL PERIMETER</text>
+
+            <rect x="26" y="54" width="132" height="72" rx="7" fill="#232936" stroke="#3a4254"/>
+            <text x="92" y="80" text-anchor="middle" fill="#e9edf3" font-size="12" font-weight="600">Scanner / Raw WSI</text>
+            <text x="92" y="98" text-anchor="middle" fill="#a1abbd" font-size="10">SVS / TIFF (&gt;1 GB)</text>
+            <text x="92" y="113" text-anchor="middle" fill="#fcd34d" font-size="9.5">PII tags + Label + Macro</text>
+
+            <rect x="186" y="54" width="128" height="72" rx="7" fill="#232936" stroke="#14b8a6"/>
+            <text x="250" y="80" text-anchor="middle" fill="#e9edf3" font-size="12" font-weight="600">Anonymizer Gate</text>
+            <text x="250" y="98" text-anchor="middle" fill="#a1abbd" font-size="10">Strip tags &amp; IFDs</text>
+            <text x="250" y="113" text-anchor="middle" fill="#2dd4bf" font-size="9.5">Random Pseudonym Key</text>
+
+            <rect x="186" y="158" width="128" height="76" rx="7" fill="#2b2114" stroke="#f59e0b" stroke-opacity="0.7"/>
+            <text x="250" y="185" text-anchor="middle" fill="#fde68a" font-size="11.5" font-weight="600">Re-ID Key Vault</text>
+            <text x="250" y="203" text-anchor="middle" fill="#d4b475" font-size="10">AES-256-GCM DB</text>
+            <text x="250" y="218" text-anchor="middle" fill="#fcd34d" font-size="9.5">NEVER leaves CHU</text>
+
+            <rect x="338" y="54" width="114" height="72" rx="7" fill="#232936" stroke="#38bdf8" stroke-opacity="0.65"/>
+            <text x="395" y="80" text-anchor="middle" fill="#e9edf3" font-size="12" font-weight="600">HistoVault API</text>
+            <text x="395" y="98" text-anchor="middle" fill="#a1abbd" font-size="10">Lazy Tile Server</text>
+            <text x="395" y="113" text-anchor="middle" fill="#7dd3fc" font-size="9.5">RBAC + Audit Chain</text>
+
+            <rect x="338" y="158" width="114" height="76" rx="7" fill="#182628" stroke="#14b8a6" stroke-opacity="0.65"/>
+            <text x="395" y="185" text-anchor="middle" fill="#ccfbf1" font-size="11.5" font-weight="600">KMS / HSM</text>
+            <text x="395" y="203" text-anchor="middle" fill="#99f6e4" font-size="10">KEK wraps DEKs</text>
+            <text x="395" y="218" text-anchor="middle" fill="#5eead4" font-size="9.5">Isolated mount</text>
+
+            <!-- Encrypted tunnel -->
+            <rect x="492" y="76" width="112" height="44" rx="22" fill="#152c36" stroke="#38bdf8" stroke-width="1.2"/>
+            <text x="548" y="96" text-anchor="middle" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600">TLS 1.3 / VPN</text>
+            <text x="548" y="110" text-anchor="middle" fill="#a1abbd" font-size="9">DPO Approved Only</text>
+
+            <!-- External Research / HPC Zone -->
+            <rect x="628" y="10" width="344" height="250" rx="10" fill="#181f29" stroke="#38bdf8" stroke-opacity="0.5" stroke-width="1.5" stroke-dasharray="6 4"/>
+            <text x="644" y="32" fill="#7dd3fc" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">RESEARCH / HPC (CCuB Dijon · MesoBFC)</text>
+
+            <rect x="650" y="54" width="142" height="72" rx="7" fill="#232936" stroke="#3a4254"/>
+            <text x="721" y="80" text-anchor="middle" fill="#e9edf3" font-size="12" font-weight="600">Apptainer Batch</text>
+            <text x="721" y="98" text-anchor="middle" fill="#a1abbd" font-size="10">Slurm Array Jobs</text>
+            <text x="721" y="113" text-anchor="middle" fill="#7dd3fc" font-size="9.5">Read-only anon WSI</text>
+
+            <rect x="814" y="54" width="140" height="72" rx="7" fill="#232936" stroke="#3a4254"/>
+            <text x="884" y="80" text-anchor="middle" fill="#e9edf3" font-size="12" font-weight="600">Analysis Plugins</text>
+            <text x="884" y="98" text-anchor="middle" fill="#a1abbd" font-size="10">Nuclei · Collagen · EDT</text>
+            <text x="884" y="113" text-anchor="middle" fill="#2dd4bf" font-size="9.5">Optional StarDist</text>
+
+            <rect x="650" y="158" width="304" height="76" rx="7" fill="#1d2530" stroke="#3a4254"/>
+            <text x="802" y="185" text-anchor="middle" fill="#e9edf3" font-size="12" font-weight="600">Web GUI Client (Clinician / Researcher)</text>
+            <text x="802" y="203" text-anchor="middle" fill="#a1abbd" font-size="10">Pyramidal 256×256 JPEG tiles · Never downloads full WSI</text>
+            <text x="802" y="218" text-anchor="middle" fill="#a1abbd" font-size="9.5">HTTPS TLS 1.3 · Strict CSP/HSTS · Zero PII in browser cache</text>
+
+            <!-- Arrows -->
+            <path d="M158 90 L184 90" stroke="#a1abbd" stroke-width="1.6" marker-end="url(#arr)"/>
+            <path d="M250 126 L250 156" stroke="#f59e0b" stroke-width="1.6" marker-end="url(#arr)"/>
+            <path d="M314 90 L336 90" stroke="#14b8a6" stroke-width="1.6" marker-end="url(#arr)"/>
+            <path d="M395 156 L395 128" stroke="#14b8a6" stroke-width="1.6" marker-end="url(#arr)"/>
+            <path d="M452 90 L490 90" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arr)"/>
+            <path d="M604 90 L648 90" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arr)"/>
+            <path d="M792 90 L812 90" stroke="#2dd4bf" stroke-width="1.6" marker-end="url(#arr)"/>
+            <path d="M884 126 L884 144 L548 144 L548 122" fill="none" stroke="#22c55e" stroke-width="1.4" stroke-dasharray="4 3"/>
+            <text x="720" y="140" text-anchor="middle" fill="#86efac" font-size="9.5">Only quantitative JSON/CSV results return</text>
+
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#a1abbd"/>
+              </marker>
+            </defs>
+          </svg>
+        </div>
+
+        <div class="panel-card">
+          <h3>Data Placement Legal Matrix (GDPR / French HDS Law)</h3>
+          <div style="overflow-x:auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Data Class</th>
+                  <th>CHU Datacentre (HDS)</th>
+                  <th>CCuB / MesoBFC HPC</th>
+                  <th>Commercial HDS Cloud</th>
+                  <th>Compliance Rationale</th>
+                </tr>
+              </thead>
+              <tbody id="placement-matrix-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel-card">
+            <h3>HDS 6 Certified Activities Coverage</h3>
+            <div style="overflow-x:auto;">
+              <table class="data-table">
+                <thead><tr><th>#</th><th>HDS Activity</th><th>Control</th><th>Status</th></tr></thead>
+                <tbody id="hds-activities-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="panel-card">
+            <h3>STRIDE Threat Model Summary</h3>
+            <table class="data-table">
+              <thead><tr><th>Threat</th><th>Risk</th><th>Mitigation Implemented</th></tr></thead>
+              <tbody>
+                <tr><td><strong>Spoofing</strong></td><td>Stolen credentials / forged JWT</td><td>Salted <code>scrypt</code>, HMAC-SHA256 JWT with TTL, TLS 1.3</td></tr>
+                <tr><td><strong>Tampering</strong></td><td>Altered audit log or WSI blobs</td><td>SHA-256 hash-chained audit + AES-256-GCM AEAD tags</td></tr>
+                <tr><td><strong>Repudiation</strong></td><td>Unattributed slide exports</td><td>Append-only actor/role/IP/action logging + verifier</td></tr>
+                <tr><td><strong>Info Disclosure</strong></td><td>PII in TIFF tags / slide labels</td><td>Tag scrubber + label/macro IFD deletion + RBAC</td></tr>
+                <tr><td><strong>DoS</strong></td><td>OOM via &gt;1 GB slide loads</td><td>Lazy byte-offset tiles + bounded LRU + ROI size cap</td></tr>
+                <tr><td><strong>Elevation</strong></td><td>Researcher opening clinical PII</td><td>Server-side zone guard returning 403 + audited DENY</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h3>Hosting Comparison: CHU vs. CCuB / MesoBFC vs. Commercial HDS Cloud</h3>
+          <table class="data-table">
+            <thead>
+              <tr><th>Criterion</th><th>CHU Dijon Datacentre</th><th>CCuB / MesoBFC Mesocentre</th><th>Commercial HDS Cloud (e.g. OVH/Scaleway/Azure HDS)</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>HDS Certification</strong></td><td>Primary clinical HDS perimeter</td><td>Not guaranteed HDS (verify per service)</td><td>Certified HDS (all 6 activities, verify cert)</td></tr>
+              <tr><td><strong>Raw PII Hosting</strong></td><td>Allowed (primary master store)</td><td>Forbidden without HDS contract</td><td>Allowed with DPA + EU residency</td></tr>
+              <tr><td><strong>GPU / HPC Batch</strong></td><td>Limited compared to mesocentre</td><td>Strong (Slurm, Apptainer, multi-node GPUs)</td><td>Elastic GPU on-demand (higher OpEx)</td></tr>
+              <tr><td><strong>Cost Profile</strong></td><td>Fixed institutional CapEx</td><td>Low / subsidized academic access</td><td>Pay-as-you-go egress &amp; GPU OpEx</td></tr>
+              <tr><td><strong>Recommended Role</strong></td><td>Master store, anonymizer, key vault</td><td>Heavy batch AI/analysis on anon WSIs</td><td>Burst capacity or multi-site federation</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Performance Benchmarks & HPC Deployment View -->
+    <section id="view-benchmarks" class="view-scroll">
+      <div class="page-inner">
+        <div class="page-header">
+          <div>
+            <h2>Performance Benchmarks &amp; HPC Deployment</h2>
+            <p>Measured lazy pyramidal tile reading vs. naive full-image memory loading, plus Apptainer &amp; Slurm batch pipeline for CCuB / MesoBFC.</p>
+          </div>
+        </div>
+
+        <div id="benchmark-summary-stats" class="stats-row"></div>
+        <div class="two-col" id="benchmark-charts"></div>
+        <div class="panel-card" style="margin-top:16px;">
+          <h3>Benchmark Raw Results Table</h3>
+          <div style="overflow-x:auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Slide Size</th>
+                  <th>File Size</th>
+                  <th>Pyramid Levels</th>
+                  <th>Lazy Open (ms)</th>
+                  <th>Tile p50 / p95 (ms)</th>
+                  <th>Throughput (MPix/s)</th>
+                  <th>Lazy RSS Delta</th>
+                  <th>Naive Full-Load RAM</th>
+                </tr>
+              </thead>
+              <tbody id="bench-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel-card" style="margin-top:16px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;">
+            <div>
+              <h3 style="margin:0;">Cross-Slide Cohort Batch Analysis</h3>
+              <p class="desc" style="margin:2px 0 0;">Select authorized slides and quantitative plugins to screen a cohort lazily and export a combined CSV (mirrors the Slurm/Apptainer batch runner).</p>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button id="btn-batch-run" type="button" class="btn btn-primary btn-sm">Run Cohort Batch</button>
+              <button id="btn-batch-csv" type="button" class="btn btn-sm">Export Cohort CSV</button>
+            </div>
+          </div>
+          <div class="two-col" style="margin-bottom:12px;">
+            <div>
+              <div class="section-label">Authorized Slides</div>
+              <div id="batch-slides-checklist" style="max-height:130px;overflow-y:auto;padding:8px;background:var(--bg-base);border:1px solid var(--border);border-radius:6px;display:flex;flex-direction:column;gap:5px;"></div>
+            </div>
+            <div>
+              <div class="section-label">Analysis Plugins</div>
+              <div id="batch-plugins-checklist" style="max-height:130px;overflow-y:auto;padding:8px;background:var(--bg-base);border:1px solid var(--border);border-radius:6px;display:flex;flex-direction:column;gap:5px;"></div>
+            </div>
+          </div>
+          <div id="batch-results-area"></div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel-card">
+            <h3>Apptainer Definition (<code>hpc/wsi_pipeline.def</code>)</h3>
+            <p class="desc">Rootless, reproducible container image compatible with CCuB / MesoBFC HPC clusters.</p>
+            <pre class="code-block">Bootstrap: docker
+From: python:3.12-slim
+
+%files
+    backend /app/backend
+    hpc/batch_cli.py /app/batch_cli.py
+    requirements.txt /app/requirements.txt
+
+%post
+    pip install --no-cache-dir -r /app/requirements.txt
+
+%runscript
+    exec python3 /app/batch_cli.py "$@"</pre>
+          </div>
+          <div class="panel-card">
+            <h3>Slurm Batch Array (<code>hpc/slurm_batch_analysis.sbatch</code>)</h3>
+            <p class="desc">Processes only verified anonymized WSIs mounted read-only; returns JSON/CSV metrics only.</p>
+            <pre class="code-block">#!/bin/bash
+#SBATCH --job-name=wsi-batch
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=4G
+#SBATCH --time=01:00:00
+#SBATCH --array=0-9%4
+
+SLIDE=$(sed -n "$((SLURM_ARRAY_TASK_ID+1))p" slides.txt)
+apptainer run --cleanenv \
+  --bind "${ANON_DIR}:/in:ro,${OUT_DIR}:/out:rw" \
+  wsi_pipeline.sif \
+  --input "/in/${SLIDE}" --output "/out/${SLIDE}.json" \
+  --plugins tissue_area nuclei_count stain_fraction</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Import WSI Modal -->
+  <div id="modal-import" class="modal-backdrop">
+    <div class="modal-box">
+      <h3>Import Whole-Slide Image</h3>
+      <form id="form-import">
+        <div class="field">
+          <label for="imp-file">Pyramidal WSI File (.tif / .tiff / .svs / .ndpi)</label>
+          <input id="imp-file" class="input" type="file" accept=".tif,.tiff,.svs,.ndpi" required />
+        </div>
+        <div class="field">
+          <label for="imp-name">Display Name</label>
+          <input id="imp-name" class="input" type="text" placeholder="e.g. Breast Biopsy H&E" required />
+        </div>
+        <div class="two-col" style="gap:10px;">
+          <div class="field">
+            <label for="imp-stain">Stain</label>
+            <select id="imp-stain" class="select">
+              <option>H&amp;E</option><option>Masson Trichrome</option><option>H-DAB (Ki-67)</option><option>PAS</option><option>VVG-Elastic</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="imp-zone">Destination Zone</label>
+            <select id="imp-zone" class="select">
+              <option value="clinical">Clinical Zone (CHU / PII)</option>
+              <option value="pseudonymized">Pseudonymized (auto PII-checked)</option>
+            </select>
+          </div>
+        </div>
+        <div class="two-col" style="gap:10px;">
+          <div class="field"><label for="imp-organ">Organ</label><input id="imp-organ" class="input" value="Breast" /></div>
+          <div class="field"><label for="imp-mpp">Pixel Size (µm/px)</label><input id="imp-mpp" class="input" type="number" step="0.01" value="0.25" /></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn" data-close-modal="modal-import">Cancel</button>
+          <button type="submit" class="btn btn-primary">Upload &amp; Encrypt</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Generate Synthetic WSI Modal -->
+  <div id="modal-synth" class="modal-backdrop">
+    <div class="modal-box">
+      <h3>Generate Synthetic Pyramidal WSI</h3>
+      <form id="form-synth">
+        <div class="field">
+          <label for="syn-kind">Histology Type</label>
+          <select id="syn-kind" class="select">
+            <option value="he_breast">Breast Ductal Tissue (H&amp;E)</option>
+            <option value="masson_aorta">Ascending Aorta Wall (Masson Trichrome)</option>
+            <option value="hdab_ihc">Tumor Proliferation IHC (H-DAB / Ki-67)</option>
+          </select>
+        </div>
+        <div class="two-col" style="gap:10px;">
+          <div class="field">
+            <label for="syn-size">Dimensions (px)</label>
+            <select id="syn-size" class="select">
+              <option value="2048">2048 × 2048</option>
+              <option value="4096" selected>4096 × 4096</option>
+              <option value="6144">6144 × 6144</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="syn-zone">Zone</label>
+            <select id="syn-zone" class="select">
+              <option value="clinical">Clinical (adds fake PII &amp; label)</option>
+              <option value="pseudonymized">Research (clean, zero PII)</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="syn-case">Synthetic Case ID (for clinical demo)</label>
+          <input id="syn-case" class="input" value="CHU-2026-DEMO-900" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn" data-close-modal="modal-synth">Cancel</button>
+          <button type="submit" class="btn btn-primary">Generate Pyramid</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Save Annotation Modal -->
+  <div id="modal-roi" class="modal-backdrop">
+    <div class="modal-box">
+      <h3>Save Region of Interest (ROI)</h3>
+      <form id="form-roi">
+        <div class="field">
+          <label for="roi-name">Name</label>
+          <input id="roi-name" class="input" placeholder="e.g. Tumor Ductal Region" required />
+        </div>
+        <div class="field">
+          <label for="roi-class">Classification</label>
+          <select id="roi-class" class="select">
+            <option>Tumor</option><option>Stroma</option><option>Aortic Media</option><option>Adventitia</option><option>Lumen</option><option>ROI</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="roi-notes">Notes (optional)</label>
+          <input id="roi-notes" class="input" placeholder="Observations..." />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn" data-close-modal="modal-roi">Discard</button>
+          <button type="submit" class="btn btn-primary">Save Annotation</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

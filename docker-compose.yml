@@ -1,0 +1,64 @@
+services:
+  wsi-api:
+    build: .
+    container_name: histovault-wsi-api
+    restart: unless-stopped
+    read_only: false
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      - WSI_DATA_DIR=/data
+      - WSI_KMS_DIR=/kms
+      - WSI_DEPLOYMENT_ZONE=CHU-HDS-DOCKER
+      - WSI_HDS_CERTIFIED=false
+    volumes:
+      - wsi_data:/data
+      - wsi_kms:/kms
+    networks:
+      - internal_hds
+    expose:
+      - "8000"
+
+  tls-proxy:
+    image: nginx:1.27-alpine
+    container_name: histovault-tls-proxy
+    restart: unless-stopped
+    depends_on:
+      - wsi-api
+    ports:
+      - "8443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./data/tls:/etc/nginx/tls:ro
+    networks:
+      - internal_hds
+      - edge
+
+  minio:
+    image: minio/minio:RELEASE.2025-02-07T23-21-09Z
+    container_name: histovault-object-store
+    profiles: ["s3"]
+    restart: unless-stopped
+    command: server /objectdata --console-address ":9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER:-histovault_admin}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-ChangeMeInProd2026!}
+    volumes:
+      - minio_data:/objectdata
+    networks:
+      - internal_hds
+    expose:
+      - "9000"
+      - "9001"
+
+networks:
+  internal_hds:
+    internal: true
+  edge:
+
+volumes:
+  wsi_data:
+  wsi_kms:
+  minio_data:
